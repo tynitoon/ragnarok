@@ -489,3 +489,18 @@ de `g0_verdict.json`. Chances écrites : G0 ≈ 0,2 ; positif scellé ≈ 0,5 %.
 - Voie choisie (§10, modification 5) : correctif daté de la restauration, choisi sur l'exactitude seule (workflow
   `wf_5ce33d42-fc7`), note 8 avant la reprise, puis **reprise complète de l'étape I** (96 V2s + 32 D, verdict
   contraignant ; première passe gardée dans `istage_first_pass/`), confirmation de chaque palier compté atteint.
+
+### 10 décembre — reprise : correctif de restauration commité ; étape I relancée (passe contraignante)
+- Entre-temps (4 nov. → 10 déc.) : aucun commit de personne ; la machine a redémarré (superviseur et bascule 6/8→12/14
+  disparus ; superviseur relancé au réglage standard 12/14). Le dossier temporaire de l'ancienne session a été vidé.
+- Correctif daté de l'Interruption (note 8, commit `c4e8138` dans v85) : `exact_restore` reconstruit les masques TIA
+  depuis les registres de l'état restauré (choisi par la règle fixée d'avance : 53/53 restaurations sensibles + maillon
+  290 exacts, 40/40 non sensibles, 2 576/2 576 du balayage). Le vérificateur du workflow n'avait pas tourné (limite du
+  compte) : vérifications refaites le 10 déc. (relecture complète ; données du maillon 290 reconstruites avec le code
+  d'avant le correctif, qui reproduit la 1re passe ; test durable `tests/data/v85_yars_link290.pkl`, qui échoue sans
+  le correctif ; suite : 130 verts, 2 sautés). Chaque palier compté atteint est désormais confirmé par rejeu.
+- Première passe déplacée telle quelle dans `craft_v6_out/v85/istage_first_pass/` (commit `a6ce1ee`).
+- **Étape I relancée** le 10 déc. à 13 h 37 : 128 exécutions, 4 processus cachés, porte 14,5 Go (ils attendent si la
+  mémoire manque). Verdict contraignant selon la note 8.1 (règles A.10.2 inchangées ; une seule correction datée).
+  Ensuite : `python scripts/v85_verdict.py istage` ; si PASS → fusion des familles, objets, calibration, F1, G1 ;
+  si INSTRUMENT-FAIL ou nouvelle Interruption → arrêt avant G1, décision de Jérémie.
