@@ -504,3 +504,8 @@ de `g0_verdict.json`. Chances écrites : G0 ≈ 0,2 ; positif scellé ≈ 0,5 %.
   mémoire manque). Verdict contraignant selon la note 8.1 (règles A.10.2 inchangées ; une seule correction datée).
   Ensuite : `python scripts/v85_verdict.py istage` ; si PASS → fusion des familles, objets, calibration, F1, G1 ;
   si INSTRUMENT-FAIL ou nouvelle Interruption → arrêt avant G1, décision de Jérémie.
+- **Mise en veille le 10 déc. vers 19 h 15 (demande de Jérémie)** : 54/128 exécutions faites, 74 à faire. Les
+  4 processus attendaient à la porte (aucune exécution en cours) ; arrêtés sans perte. Les 4 fichiers de réservation
+  restants (`queue/claims/`) seront repris automatiquement (réservation d'un processus mort). Superviseur 12/14 laissé
+  actif. Reprise, sur feu vert de Jérémie seulement : `cd F:\dev\ragnarok_v85 && python scripts/queue_v85.py istage
+  --launch 4`, puis la suite ci-dessus.
