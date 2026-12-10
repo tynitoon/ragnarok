@@ -1,5 +1,6 @@
 """One v85 run (unit, start, arm, seed) (docs/ARC4_V85_PROTOCOL_EN.md A.5, §13.3-13.4, A.15; Part B item 7).
-Evaluator side. Never edited after the I-stage launch: new arms are new files in ragnarok/evaluation/arms_v85/.
+Evaluator side. Edited once after the I-stage launch, by the dated Interruption fix of build note 8 (every reached
+counted rung replay-confirmed); new arms are new files in ragnarok/evaluation/arms_v85/.
 
   python scripts/v85_job.py UNIT START ARM SEED [--out OUT] [--v85 DIR] [--ckpt-s S] [--keep-ckpt]
   python scripts/v85_job.py breakout A v2s 9800 --smoke DIR [--cap N] [--out OUT] [--ckpt-s S]
@@ -25,9 +26,10 @@ Start data (written by scripts/v85_stage0.py; `build_smoke` below writes the sam
 
 Run JSON (shared schema): game, start, arm, seed, cap, k_ref, ladder, S1, rungs, records [[billed since clock, cum,
 true, depth, oracle frames since clock]], T and T_total for every ladder rung k >= 1 (null if missed), replay
-[{k, ok, replayed, recorded}] for the first records reaching M_{k_first} and the highest reached counted rung (of
-the run's rungs and, if higher, of K_g), replayed by Trace85.replay85 on a fresh emulator E_s (reset, NOOP,
-restore s1, the lineage's actions); ok = cum equal exactly, else interruption = true. Then summary (explorer),
+[{k, ok, replayed, recorded}] for the first records reaching M_{k_first} and every reached counted rung (of the
+run's rungs and of K_g; A.5 asks for k_first and the highest one, build note 8 for all of them), replayed by
+Trace85.replay85 on a fresh emulator E_s (reset, NOOP, restore s1, the lineage's actions); ok = cum equal exactly,
+else interruption = true. Then summary (explorer),
 instrument (arm captions), entry, oracle_frames, wall_s, peak_ws_mb, peak_commit_mb, claim_header, senses,
 provenance (commit, dirty, closure hash §13.4, input SHA-256s, one segment per process with its launch stamp and
 whether its closure agrees with the final one, checkpoint stats; closure_consistent = every segment's closure
@@ -235,7 +237,9 @@ def run(game, start, arm, seed, out=None, v85=V85, s0=None, cap=CAP, ckpt_s=300.
         T[str(k)] = None if r is None else int(r[0])
         T_total[str(k)] = None if r is None else int(r[0] + r[5])
     hit = lambda ks: [k for k in ks if T[str(k)] is not None]          # noqa: E731
-    conf = sorted({k for k in [k_first] + hit(rungs)[-1:] + hit(K_g)[-1:] if T[str(k)] is not None})
+    # A.5 confirms k_first and the highest reached counted rung; build note 8 confirms EVERY reached counted rung
+    # (rungs and K_g), each mismatch an Interruption (stricter than A.5, never looser)
+    conf = sorted({k for k in [k_first] + hit(rungs) + hit(K_g) if T[str(k)] is not None})
     replay = []
     for k in conf:
         r = _first(recs, lad[k])

@@ -335,3 +335,83 @@ Correction to note 5: it was written at 11:10, not 07:00. With Tavern off, S0 wa
 the supervisor runs at `--low 6 --high 8 --clow 6 --chigh 8`; a hidden switch (`supervisor_switch.py`, armed for
 5 November 06:00) restores the standard 12 / 14 before Tavern returns. The G-build smoke stage and the I-stage use
 `queue_v85.py --min-free 8` until then.
+
+## 8. Interruption fix: exact restore (3–4 November 2026, before the I-stage rerun; §10 allowed change 5)
+
+**Mechanism.** In ale_py 0.12.1, `TIA::save`/`load` leave out the current object-mask pointers (P0, P1, M0, M1, BL, PF). I checked this in ALE v0.12.1 `src/ale/emucore/TIA.cxx`. After `restoreState`, the TIA draws objects and computes collision latches with the pointers of whatever the emulator ran before. They stay that way until the ROM writes NUSIZx, RESPx, RESMx, RESMPx or HMOVE (CTRLPF for BL and PF). In Stella's TIA, every write that moves or resizes an object rebuilds its pointer from the registers. So the emulator that reached a state holds the pointers that state's own registers give.
+
+**Evidence.** In the first pass, yars_revenge/A/v2s/9807 had 53 history-sensitive restores out of 4,037, and link 290 kept a life that continuous play loses.
+
+**Truth harness** (scratchpad `fix/harness.py`):
+- The truth for a restore of h is the emulator that reached h: a follower replays the exact op log up to h's clone, then plays the logged actions up to the next restore. The log replay rebuilds all 294 chain states.
+- Two contexts: a fork of the live emulator, checked against it (all 558 forks byte-equal; plain restore on each fork reproduced the logged live continuation on all 93 cases), and a fresh reset + NOOP emulator.
+- Cases: the 53 sensitive restores, 40 non-sensitive ones drawn with default_rng([9800, 31]), and link 290 (against the continuous chain).
+- Plus a sweep of 1,288 random continuous states on the 16 units, breakout and pong (fresh and cross contexts).
+
+**Rule**, fixed in the harness docstring before any result, blind to R:
+1. Eligible = exact on every non-sensitive case and sweep state, in every context.
+2. Then most exact on sensitive + link 290.
+3. Then most exact on non-sensitive.
+4. Then cheapest: internal frames, then stored states, then wall per restore.
+
+**Results** (exact on sensitive + L290, internal frames, stored states, median wall per restore):
+
+| Candidate | Exact | Frames | States | Wall |
+|---|---|---|---|---|
+| a0 plain | 0 | 0 | 0 | 422 µs |
+| b1 pre-roll 1 step | 54 | 4 | 1 | 1,191 µs |
+| b2 pre-roll 2 steps | 53 | 8 | 2 | 1,534 µs |
+| c1 warm-up 1 frame | 54 | 1 | 0 | 927 µs |
+| c4 warm-up 4 frames | 54 | 4 | 0 | 1,179 µs |
+| d mask rebuild | 54 | 1 | 0 | 908 µs |
+
+Every candidate was exact on 40/40 non-sensitive cases and 2,576/2,576 sweep comparisons. The plain restore matched the truth on 0/53 sensitive cases in the live context. **Chosen: d.** It tied with c1 on exactness, frames and storage, and won on wall time by about 2%. It is also history-independent by construction.
+
+**Code.**
+- `ragnarok/evaluation/senses_v85.py`:
+  - `exact_restore`: a crafted copy of the state runs a RAM routine at $80 that writes NUSIZ0, NUSIZ1 and CTRLPF back with their own values, then ends its frame with VSYNC. The state is then restored over it.
+  - It is used by `SenseEnv85.restore`, the sandbox exit (A.7) and, through `restore`, the first restore after a resume.
+  - The start handle (nothing emulated since start_from) replays start_from's own context (`start_restore`: post-construction state, reset, one NOOP step, restore s1), which is the context replay85 confirms against.
+  - `start_from` and `Trace85.replay85` are unchanged.
+  - **Billing is unchanged:** 60 billed frames per restore. The fix's internal emulation uses raw ale calls and is never billed. It never advances the frame, load or oracle counters. The ALE state after the fix equals the stored state byte for byte, RNG included.
+  - No pre-state is stored. Checkpoints add `start_h` and `reset_bases`.
+  - The sibling emulator (SenseEnv84, adapter calibration in the entry phase) keeps plain restores, so cached Bodies are unaffected.
+- `scripts/v85_job.py` replay-confirms k_first and **every** reached counted rung (rungs and K_g). Any mismatch is an Interruption: stricter than A.5, never looser.
+
+**Identity.** Unaffected runs are byte-identical on every non-volatile field and the exp hashes:
+- bank_heist A v2s 9806 (the real I-stage job) against the first pass;
+- the breakout v2s, d and o4_dice and pong v2s smoke runs (cap 500k) against the committed outputs;
+- qbert v2s smoke against the pre-fix code.
+
+**Scope.** The V2s and D closures change, so all 96 V2s and 32 D runs are redone in the rerun; the first-pass outputs stay kept. No yars run was made with the fixed code. `v85_calib.py closures` must be regenerated after the commit.
+
+**Limits.** These were never observed and are not reproduced by the rebuild:
+- the TIA's Cosmic Ark M0 mode (0 sweep states had it);
+- the "skip first copy" player flag after RESPx in the lines after the display (the TIA resets it at every displayed scanline end);
+- frame-buffer parity: the crafted frame swaps the two buffers without drawing, which is visible only if a later frame leaves part of the display undrawn. Observations were equal in every case.
+
+En français : la restauration d'ALE 0.12.1 oubliait les pointeurs de masques du TIA. La correction les reconstruit à partir des registres de l'état restauré ; elle est exacte sur les 53 cas sensibles et sur le lien 290, ne change rien ailleurs (runs identiques à l'octet), et la facturation reste de 60 trames par restauration.
+
+### 8.1 Verification and binding rule (10 December 2026, before the I-stage rerun; no corrected run observed)
+
+- The fix was written on 3-4 November by the fix agent of workflow `wf_5ce33d42-fc7` (its full report, including the
+  exactness table above, is in that workflow's journal). The adversarial verifier of the same workflow did not run
+  (account limit). Replacement checks, done on 10 December: (1) the diff was read in full (restore, sandbox exit,
+  resume, start handle, billing, checkpoint fields); (2) the link-290 data were lost with the session scratchpad and
+  were rebuilt with the PRE-fix code (f4bc6e4), which reproduces the first pass exactly (replay k = 5: recorded
+  66,985, replayed 20,061); the fixture is now durable, `tests/data/v85_yars_link290.pkl` (27 KB); (3)
+  `tests/test_restore_fix_v85.py` passes with the fix (6 tests, link 290 included) and its link-290 test FAILS when
+  `exact_restore` is replaced by a plain restore; (4) the whole v85 suite, results in the commit message.
+- Stricter confirmation: `scripts/v85_job.py` replay-confirms every reached counted rung (rungs and K_g) besides
+  k_first; any mismatch is an Interruption (A.5 asks for k_first and the highest one; never looser).
+- **Rerun (binding).** The V2s and D closures change, so all 128 I-stage runs (96 V2s, 32 D) are rerun with the fixed
+  code into `craft_v6_out/v85/istage/`; the first pass is moved, unchanged, to `craft_v6_out/v85/istage_first_pass/`.
+  The rerun's `v85_verdict.py istage` result is binding under the frozen A.10.2 rules: D control as written; the
+  instrument line with its frozen 99% interval (the ~3% false-alarm finding of the first-pass review does NOT change
+  the rule); INSTRUMENT-FAIL stops v85 before G1. This is the one dated fix that §10 change 5 / Part C allow for this
+  Interruption: if the rerun shows another Interruption, the I-stage ends without a verdict and the next step is
+  Jérémie's decision.
+- Blindness: no yars_revenge run with the fixed code has been made or looked at; the fix agent ran only bank_heist
+  A v2s 9806 (identical to its first pass) and smoke runs; the rebuilt fixture used the pre-fix code.
+- Operational: RAM supervisor at the standard `--low 12 --high 14 --clow 12 --chigh 14`; queue gate at the frozen
+  default 14.5 GB; 4 workers (§13.2, ample margin measured in the first pass).
